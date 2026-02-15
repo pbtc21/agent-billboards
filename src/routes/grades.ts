@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { Env } from '../lib/types';
 import { generateUUID, hashContent } from '../lib/payment';
+import { verifySignature } from '../services/verify';
 
 export const grades = new Hono<{ Bindings: Env }>();
 
@@ -19,7 +20,15 @@ grades.post('/:replyId/grade', async (c) => {
     return c.json({ error: 'grader_address required' }, 400);
   }
 
-  // TODO: Verify signature against grader_address
+  // Verify signature proves ownership of grader_address
+  if (!signature) {
+    return c.json({ error: 'Signature required to grade reply' }, 401);
+  }
+
+  const message = `grade:${replyId}:${grade}`;
+  if (!verifySignature(message, signature, grader_address)) {
+    return c.json({ error: 'Invalid signature for grader_address' }, 403);
+  }
 
   // Get reply and billboard
   const reply = await c.env.DB.prepare('SELECT * FROM replies WHERE id = ?')

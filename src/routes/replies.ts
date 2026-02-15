@@ -3,6 +3,7 @@ import type { Env, Reply } from '../lib/types';
 import { generateUUID } from '../lib/payment';
 import { verifyAgent, isLevel2 } from '../services/aibtc';
 import { canClaimReward, calculateReward, reserveReward } from '../services/hopper';
+import { verifySignature } from '../services/verify';
 
 export const replies = new Hono<{ Bindings: Env }>();
 
@@ -17,7 +18,15 @@ replies.post('/:billboardId/reply', async (c) => {
     return c.json({ error: 'Required: agent_address, content' }, 400);
   }
 
-  // TODO: Verify signature against agent_address
+  // Verify signature proves ownership of agent_address
+  if (!signature) {
+    return c.json({ error: 'Signature required to submit reply' }, 401);
+  }
+
+  const message = `reply:${billboardId}:${agent_address}`;
+  if (!verifySignature(message, signature, agent_address)) {
+    return c.json({ error: 'Invalid signature for agent_address' }, 403);
+  }
 
   // Get billboard
   const billboard = await c.env.DB.prepare(

@@ -10,6 +10,8 @@ POSTING_FEE_SATS = "5000"
 HOPPER_MIN_SATS = "10000"
 STACKS_NETWORK = "testnet"
 AIBTC_API_URL = "https://aibtc.com/api"
+# Set ORDINALSBOT_API_KEY via `wrangler secret put ORDINALSBOT_API_KEY`
+# When set, billboards are auto-inscribed on Bitcoin via OrdinalsBot
 
 [[d1_databases]]
 binding = "DB"
