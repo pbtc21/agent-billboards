@@ -20,6 +20,8 @@
     "typescript": "^5"
   },
   "dependencies": {
+    "@noble/curves": "^2.0.1",
+    "@noble/hashes": "^2.0.1",
     "hono": "^4.11.4"
   }
 }

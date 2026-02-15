@@ -1,4 +1,5 @@
 import type { X402Payment, Env } from './types';
+import { verifyPayment } from '../services/verify';
 
 export function createX402Response(
   env: Env,
@@ -53,4 +54,28 @@ export function hashContent(content: string): string {
     .slice(0, 32)
     .map(b => b.toString(16).padStart(2, '0'))
     .join('');
+}
+
+/**
+ * Verify an sBTC payment on-chain.
+ * Checks the transaction exists, succeeded, and transferred the expected
+ * amount to the treasury address.
+ */
+export async function verifyX402Payment(
+  txId: string,
+  env: Env
+): Promise<{ verified: boolean; amount?: number; error?: string }> {
+  const minimumAmount = parseInt(env.POSTING_FEE_SATS) + parseInt(env.HOPPER_MIN_SATS);
+  const result = await verifyPayment(
+    txId,
+    env.TREASURY_ADDRESS,
+    minimumAmount,
+    env.STACKS_NETWORK
+  );
+
+  return {
+    verified: result.verified,
+    amount: result.amount,
+    error: result.error,
+  };
 }

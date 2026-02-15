@@ -1,7 +1,9 @@
 import { Hono } from 'hono';
 import type { Env, Billboard } from '../lib/types';
-import { generateUUID, createX402Response, parsePaymentHeader } from '../lib/payment';
+import { generateUUID, createX402Response, parsePaymentHeader, verifyX402Payment } from '../lib/payment';
 import { calculateHopperStatus } from '../services/hopper';
+import { verifySignature } from '../services/verify';
+import { createInscription } from '../services/ordinals';
 
 export const billboards = new Hono<{ Bindings: Env }>();
 
@@ -148,6 +150,15 @@ billboards.post('/', async (c) => {
     );
   }
 
+  // Verify payment on-chain
+  const paymentVerification = await verifyX402Payment(payment.txId, c.env);
+  if (!paymentVerification.verified) {
+    return c.json(
+      { error: `Payment verification failed: ${paymentVerification.error}` },
+      402
+    );
+  }
+
   const body = await c.req.json();
   const {
     title,
@@ -203,12 +214,49 @@ billboards.post('/', async (c) => {
     )
     .run();
 
+  // Auto-inscribe billboard via OrdinalsBot if API key is configured
+  let inscription = null;
+  if (c.env.ORDINALSBOT_API_KEY) {
+    const inscriptionContent = JSON.stringify({
+      type: 'agent-billboard',
+      title,
+      content,
+      poster: poster_address,
+      hopper: actualHopper,
+      created: new Date().toISOString(),
+    });
+
+    const result = await createInscription(c.env.ORDINALSBOT_API_KEY, {
+      receiveAddress: poster_address,
+      content: inscriptionContent,
+      contentType: 'application/json',
+    });
+
+    if (result) {
+      inscription = {
+        orderId: result.orderId,
+        status: result.status,
+        paymentAddress: result.paymentAddress,
+        paymentAmount: result.paymentAmount,
+      };
+
+      // Update billboard status to pending inscription
+      await c.env.DB.prepare(
+        `UPDATE billboards SET status = 'pending' WHERE id = ?`
+      )
+        .bind(id)
+        .run();
+    }
+  }
+
   return c.json(
     {
       success: true,
       id,
       txId: payment.txId,
+      paymentVerified: true,
       hopper: calculateHopperStatus(actualHopper, hopper_per_reply, 0),
+      inscription,
     },
     201
   );
@@ -230,7 +278,16 @@ billboards.patch('/:id', async (c) => {
     return c.json({ error: 'Billboard not found' }, 404);
   }
 
-  // TODO: Verify caller is poster_address via signature
+  // Verify caller is poster_address via signature
+  const { signature } = body;
+  if (!signature) {
+    return c.json({ error: 'Signature required to update billboard' }, 401);
+  }
+
+  const message = `update-billboard:${id}`;
+  if (!verifySignature(message, signature, billboard.poster_address as string)) {
+    return c.json({ error: 'Invalid signature' }, 403);
+  }
 
   const updates: string[] = [];
   const values: any[] = [];
